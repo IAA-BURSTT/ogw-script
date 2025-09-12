@@ -25,7 +25,9 @@ lamb0    = 2.998e8/400e6   # longest wavelength
 sep_EW   = 1.    # meters
 sep_NS   = 1.    # meters
 #aconf = 'FUSHAN6_230418.config'
-aconf    = '1m'    # the default 1m spacing 1D array
+#aconf    = '1m'    # the default 1m spacing 1D array
+aconf    = './ogasawara_8x2_simple.config'    # 8x2 OGW-16 antenna array with 1m spacing; This option is ignored; use pos_EW, pos_NS instead
+
 ant_flag = []
 ## antenna selection for visibility
 asel     = [0, 2, 9, 15] # bl: 2, 6, 7, 9, 13, 15
@@ -37,8 +39,10 @@ theta_off = -5.5   # OGA16 has an angular offset by -5.5 deg compared to the tru
 use_coeff = False
 fpga_id  = -1
 
-pos_EW = np.arange(nAnt_EW)
-pos_NS = np.arange(nAnt_NS)
+
+# initialize explicitly
+pos_EW = np.arange(0., nAnt_EW * sep_EW, sep_EW)
+pos_NS = np.arange(0., nAnt_NS * sep_NS, sep_NS)
 
 
 
@@ -63,7 +67,7 @@ syntax:
                         # default: 1m spacing E-W array
     --off theta_off     # additional offset angle of the beams in deg
                         # default: %.2f deg
-    --beam0 B0          # specify the offset of the beams
+    --beam0 B0          # specify the offset of the beams along E-W
                         # 0 puts the East-most beam at zenith
                         # -7.5 puts equal number of beams to the West and East
                         # -16 shifts all the beams to the East
@@ -72,7 +76,7 @@ syntax:
     --vis_sel '....'    # specify the 4 antenna numbers used for visibility
                         # default: [%s]
 
-''' % (pg, theta_off, beam0, ', '.join(map(str,asel)))
+''' % (pg, theta_off, beam0_EW, ', '.join(map(str,asel)))
 
 if (len(inp)<2):
     sys.exit(usage)
@@ -135,22 +139,35 @@ sin_theta_m_EW = lamb0 / sep_EW / nAnt_EW * (np.arange(nAnt_EW) + beam0_EW)  # o
 theta_deg_EW = np.arcsin(sin_theta_m_EW) / np.pi * 180.  # 東西方向仰角（度）
 theta_deg_EW += theta_off  # オフセット角度を加える
 sin_theta_m_EW = np.sin(theta_deg_EW/180.*np.pi)
-print("theta_deg_EW : ", theta_deg_EW)
+print("zenith angles along E-W (theta_deg_EW) : ", theta_deg_EW)
 
 # N-S delay
 sin_theta_m_NS = lamb0 / sep_NS / nAnt_NS * (np.arange(nAnt_NS) + beam0_NS)  # 南方向へのオフセット
 theta_deg_NS = np.arcsin(sin_theta_m_NS) / np.pi * 180.  # 南北方向仰角（度）
 theta_deg_NS += theta_off  # オフセット角度を加える
 sin_theta_m_NS = np.sin(theta_deg_NS/180.*np.pi)
-print("theta_deg_NS : ", theta_deg_NS)
+print("zenith angles along N-S (theta_deg_NS) : ", theta_deg_NS)
 
 # E-W beamforming
+
+# original ver: + sign ; must be consistent with python_zcu216/zcu216_writeBFM_log.py
 BFM_EW = np.exp(+2.j * np.pi * pos_EW.reshape((1, nAnt_EW, 1)) / lamb.reshape((1, 1, nChan)) * sin_theta_m_EW.reshape((nBeam_EW, 1, 1)))
+
+# changed to - sign for consistency with simulation and latest BFM scripts
+#BFM_EW = np.exp(-2.j * np.pi * pos_EW.reshape((1, nAnt_EW, 1)) / lamb.reshape((1, 1, nChan)) * sin_theta_m_EW.reshape((nBeam_EW, 1, 1)))    # 8x8
+
+
+# construct the array by repeating
 BFM_EW = np.tile(BFM_EW, (2, 2, 1))
 print("BFM_EW shape : (nBeam, nAnt, nChan) = ", BFM_EW.shape)
 
 # N-S beamforming
 BFM_NS = np.exp(+2.j * np.pi * pos_NS.reshape((1, nAnt_NS, 1)) / lamb.reshape((1, 1, nChan)) * sin_theta_m_NS.reshape((nBeam_NS, 1, 1)))
+
+# 2025 use minus sign
+#BFM_NS = np.exp(-2.j * np.pi * pos_NS.reshape((1, nAnt_NS, 1)) / lamb.reshape((1, 1, nChan)) * sin_theta_m_NS.reshape((nBeam_NS, 1, 1)))   # 2x2
+
+
 BFM_NS = np.repeat(BFM_NS, 8, axis=0)  # repeat in a row-direction
 BFM_NS = np.repeat(BFM_NS, 8, axis=1)  # repeat in a line-direction
 print("BFM_NS shape : (nBeam, nAnt, nChan) = ", BFM_NS.shape)
@@ -158,6 +175,8 @@ print("BFM_NS shape : (nBeam, nAnt, nChan) = ", BFM_NS.shape)
 # 8x2 beamforming
 BFM0 = BFM_EW * BFM_NS
 print("BFM0 shape : (nBeam, nAnt, nChan) = ", BFM0.shape)
+
+
 # delay correction term
 #TauCorr = np.exp(-2.j*np.pi*antTau.reshape((1,nAnt,1))*fMHz.reshape((1,1,nChan))*1e-3)
 
