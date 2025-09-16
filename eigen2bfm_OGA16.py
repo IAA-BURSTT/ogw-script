@@ -28,14 +28,18 @@ sep_NS   = 1.    # meters
 #aconf    = '1m'    # the default 1m spacing 1D array
 aconf    = './ogasawara_8x2_simple.config'    # 8x2 OGW-16 antenna array with 1m spacing; This option is ignored; use pos_EW, pos_NS instead
 
+theta_man_EW = None
+theta_man_NS = None
+
 ant_flag = []
 ## antenna selection for visibility
 asel     = [0, 2, 9, 15] # bl: 2, 6, 7, 9, 13, 15
 #asel = [0, 1, 4, 15] # bl: 1, 3, 4, 11, 14, 15
-beam0_EW = -4     # offset toward East
+beam0_EW = -3.5     # offset toward East
 beam0_NS = 0      # offset toward North
-theta_off = -5.5   # OGA16 has an angular offset by -5.5 deg compared to the true North.
+#theta_rot = -5.5   # OGA16 has an angular offset by -5.5 deg compared to the true North.
 #feig = 'fpga0.1214114800.bin.eigen.h5'
+theta_off = 0.
 use_coeff = False
 fpga_id  = -1
 
@@ -69,13 +73,17 @@ syntax:
                         # default: %.2f deg
     --beam0 B0          # specify the offset of the beams along E-W
                         # 0 puts the East-most beam at zenith
-                        # -7.5 puts equal number of beams to the West and East
-                        # -16 shifts all the beams to the East
+                        # -3.5 puts equal number of beams to the West and East
+                        # -8 shifts all the beams to the East
                         #   (including the last West-most beam)
                         # default: %.1f
     --vis_sel '....'    # specify the 4 antenna numbers used for visibility
                         # default: [%s]
-
+    --theta_NS 'angles'
+                    # manually specify the angular offset (in deg) for N-S beams
+                    # quote the strings and separate by space
+                    # will override beam0 setting
+(arguments for specific angles along N-S to be added)
 ''' % (pg, theta_off, beam0_EW, ', '.join(map(str,asel)))
 
 if (len(inp)<2):
@@ -92,7 +100,10 @@ while (inp):
     elif (k == '--off'):
         theta_off = float(inp.pop(0))
     elif (k == '--beam0'):
-        beam0 = int(inp.pop(0))
+        beam0_EW = float(inp.pop(0))
+    elif (k == '--theta_NS'):
+        tmp = inp.pop(0).split()
+        theta_man_NS = [float(x) for x in tmp]
     elif (k == '--aconf'):
         aconf = inp.pop(0)
     elif (k == '--vis_sel'):
@@ -142,10 +153,17 @@ sin_theta_m_EW = np.sin(theta_deg_EW/180.*np.pi)
 print("zenith angles along E-W (theta_deg_EW) : ", theta_deg_EW)
 
 # N-S delay
-sin_theta_m_NS = lamb0 / sep_NS / nAnt_NS * (np.arange(nAnt_NS) + beam0_NS)  # 南方向へのオフセット
-theta_deg_NS = np.arcsin(sin_theta_m_NS) / np.pi * 180.  # 南北方向仰角（度）
-theta_deg_NS += theta_off  # オフセット角度を加える
-sin_theta_m_NS = np.sin(theta_deg_NS/180.*np.pi)
+if (theta_man_NS is not None):
+    theta_deg_NS = np.array(theta_man_NS)
+    sin_theta_m_NS = np.sin(theta_deg_NS/180.*np.pi)
+
+else:
+    sin_theta_m_NS = lamb0 / sep_NS / nAnt_NS * (np.arange(nAnt_NS) + beam0_NS)  # 南方向へのオフセット
+    theta_deg_NS = np.arcsin(sin_theta_m_NS) / np.pi * 180.  # 南北方向仰角（度）
+    theta_deg_NS += theta_off  # オフセット角度を加える
+
+    sin_theta_m_NS = np.sin(theta_deg_NS/180.*np.pi)
+
 print("zenith angles along N-S (theta_deg_NS) : ", theta_deg_NS)
 
 # E-W beamforming
@@ -207,7 +225,8 @@ for i in range(nFile):
 
     print('cwd =', cwd, file=FO)
     print('odir =', odir, file=FO)
-    print('beam0 =', beam0, file=FO)
+    print('beam0_EW =', beam0_EW, file=FO)
+    print('beam0_NS =', beam0_NS, file=FO)
     print('ant_flag =', ant_flag, file=FO)
     print('ant_sel =', asel, file=FO)
 
